@@ -1,0 +1,34 @@
+name: CarTools
+options:
+  bundleIdPrefix: com.rxtan
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    MARKETING_VERSION: "0.01"
+    CURRENT_PROJECT_VERSION: "1"
+    # 构建阶段不签名：产出的 ipa 由爱思助手重签
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    ENABLE_BITCODE: "NO"
+
+targets:
+  CarTools:
+    type: application
+    platform: iOS
+    sources:
+      - path: CarTools/Sources
+      - path: CarTools/Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rxtan.cartools
+        PRODUCT_NAME: CarTools
+        INFOPLIST_FILE: CarTools/Resources/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: "NO"
