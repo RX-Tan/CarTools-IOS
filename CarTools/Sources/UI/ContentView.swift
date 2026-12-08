@@ -6,6 +6,8 @@ struct ContentView: View {
     @ObservedObject var model: CarToolsModel
 
     @State private var showCamera = false
+    @State private var showSourceDialog = false
+    @State private var pickerSource: UIImagePickerController.SourceType = .camera
     @State private var showAddressSheet = false
     @State private var showCommandSheet = false
     @State private var showFilePicker = false
@@ -27,7 +29,7 @@ struct ContentView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .sheet(isPresented: $showCamera) {
-            CameraPicker { image in
+            CameraPicker(sourceType: pickerSource) { image in
                 showCamera = false
                 if let image = image {
                     model.handleCaptured(image)
@@ -59,6 +61,17 @@ struct ContentView: View {
                       allowedContentTypes: apkTypes,
                       allowsMultipleSelection: false) { result in
             handlePicked(result)
+        }
+        .confirmationDialog("识别 IPv6", isPresented: $showSourceDialog, titleVisibility: .visible) {
+            Button("拍照") {
+                pickerSource = .camera
+                showCamera = true
+            }
+            Button("从相册选择") {
+                pickerSource = .photoLibrary
+                showCamera = true
+            }
+            Button("取消", role: .cancel) { }
         }
         .alert(isPresented: Binding(get: { model.alertMessage != nil },
                                     set: { if !$0 { model.alertMessage = nil } })) {
@@ -139,9 +152,9 @@ struct ContentView: View {
                          filled: false,
                          disabled: model.busy) { model.enableAdbSwitch() }
 
-            ActionButton(title: "拍照识别 IPv6",
+            ActionButton(title: "拍照 / 相册识别 IPv6",
                          tint: Color.accentColor,
-                         filled: false) { showCamera = true }
+                         filled: false) { showSourceDialog = true }
 
             HStack(spacing: 10) {
                 ActionButton(title: "手动指令",
@@ -273,6 +286,7 @@ private struct ActionButton: View {
 // MARK: - 相机
 
 struct CameraPicker: UIViewControllerRepresentable {
+    let sourceType: UIImagePickerController.SourceType
     let onFinish: (UIImage?) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -281,8 +295,8 @@ struct CameraPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
-        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera)
-            ? .camera : .photoLibrary
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(sourceType)
+            ? sourceType : .photoLibrary
         picker.delegate = context.coordinator
         return picker
     }

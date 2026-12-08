@@ -219,16 +219,20 @@ final class CarToolsModel: ObservableObject {
 
     func handleCaptured(_ image: UIImage) {
         status(title: "正在识别地址…", detail: "从照片中提取 IPv6", kind: .working)
-        AddressOCR.recognize(image) { [weak self] result in
+        AddressOCR.recognize(image) { [weak self] outcome in
             guard let self = self else { return }
-            switch result {
-            case .success(let addresses):
-                self.log("识别到 \(addresses.count) 条：")
-                addresses.forEach { self.log("  " + $0) }
-                self.connect(addresses: addresses)
-            case .failure(let error):
-                self.finish(title: "识别失败", detail: error.localizedDescription, kind: .failure)
+            if outcome.addresses.isEmpty {
+                let preview = String(outcome.rawText.prefix(200))
+                self.log("未识别到地址，OCR 原文（截前 200 字）：")
+                self.log(preview.isEmpty ? "（没有读到任何文字）" : preview)
+                self.finish(title: "识别失败",
+                            detail: "尽量正对屏幕、让文字占满画面，或从相册选屏幕截图再识别",
+                            kind: .failure)
+                return
             }
+            self.log("识别到 \(outcome.addresses.count) 条：")
+            outcome.addresses.forEach { self.log("  " + $0) }
+            self.connect(addresses: outcome.addresses)
         }
     }
 

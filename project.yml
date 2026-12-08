@@ -8,8 +8,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "0.01"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.02"
+    CURRENT_PROJECT_VERSION: "2"
     # 构建阶段不签名：产出的 ipa 由爱思助手重签
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
