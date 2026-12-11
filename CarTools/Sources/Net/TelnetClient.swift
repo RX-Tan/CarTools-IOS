@@ -48,9 +48,11 @@ final class TelnetClient: ShellChannel {
                 descriptor = socketFD
                 isConnected = true
                 var tv = timeval(tv_sec: 0, tv_usec: 80_000)
-                setsockopt(socketFD, SOL_SOCKET, SO_RCVTIMEO, &tv, MemoryLayout<timeval>.size)
+                setsockopt(socketFD, SOL_SOCKET, SO_RCVTIMEO, &tv,
+                           Int32(MemoryLayout<timeval>.size))
                 var noDelay: Int32 = 1
-                setsockopt(socketFD, IPPROTO_TCP, TCP_NODELAY, &noDelay, MemoryLayout<Int32>.size)
+                setsockopt(socketFD, IPPROTO_TCP, TCP_NODELAY, &noDelay,
+                           Int32(MemoryLayout<Int32>.size))
                 drain(quietMs: 350)
                 log("Telnet 通道已连接 \(host):\(port)")
                 return
@@ -102,7 +104,10 @@ final class TelnetClient: ShellChannel {
         let deadline = Date().addingTimeInterval(Double(max(timeoutMs, 500)) / 1000)
 
         while Date() < deadline {
-            let read = recv(descriptor, &chunk, chunk.count, 0)
+            let read = chunk.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return recv(descriptor, base, raw.count, 0)
+            }
             if read > 0 {
                 buffer.append(contentsOf: chunk[0..<read])
                 if let text = String(data: buffer, encoding: .utf8), text.contains(token) {
@@ -201,7 +206,10 @@ final class TelnetClient: ShellChannel {
         var chunk = [UInt8](repeating: 0, count: 4096)
         var deadline = Date().addingTimeInterval(Double(quietMs) / 1000)
         while Date() < deadline {
-            let read = recv(descriptor, &chunk, chunk.count, 0)
+            let read = chunk.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return recv(descriptor, base, raw.count, 0)
+            }
             if read > 0 {
                 deadline = Date().addingTimeInterval(Double(quietMs) / 1000)
             } else if read == 0 {
