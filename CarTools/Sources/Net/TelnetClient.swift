@@ -49,10 +49,10 @@ final class TelnetClient: ShellChannel {
                 isConnected = true
                 var tv = timeval(tv_sec: 0, tv_usec: 80_000)
                 setsockopt(socketFD, SOL_SOCKET, SO_RCVTIMEO, &tv,
-                           Int32(MemoryLayout<timeval>.size))
+                           socklen_t(MemoryLayout<timeval>.size))
                 var noDelay: Int32 = 1
                 setsockopt(socketFD, IPPROTO_TCP, TCP_NODELAY, &noDelay,
-                           Int32(MemoryLayout<Int32>.size))
+                           socklen_t(MemoryLayout<Int32>.size))
                 drain(quietMs: 350)
                 log("Telnet 通道已连接 \(host):\(port)")
                 return
@@ -78,7 +78,7 @@ final class TelnetClient: ShellChannel {
             let ready = poll(&pollFD, 1, Int32(timeoutMs))
             if ready > 0 {
                 var error: Int32 = 0
-                var length = MemoryLayout<Int32>.size
+                var length = socklen_t(MemoryLayout<Int32>.size)
                 _ = getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length)
                 ok = error == 0
             }
