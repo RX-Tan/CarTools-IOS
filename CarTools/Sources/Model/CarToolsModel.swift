@@ -16,7 +16,7 @@ final class CarToolsModel: ObservableObject {
     @Published var busy = false
     @Published var alertMessage: String?
 
-    private var connection: AdbConnection?
+    private var connection: ShellChannel?
     private var crypto: AdbCrypto?
     private let workQueue = DispatchQueue(label: "cartools.work")
 
@@ -47,10 +47,6 @@ final class CarToolsModel: ObservableObject {
 
         workQueue.async { [weak self] in
             guard let self = self else { return }
-            guard let crypto = self.loadCrypto() else {
-                self.finish(title: "密钥生成失败", detail: "请重装应用", kind: .failure)
-                return
-            }
             var targets: [(String, UInt16)] = []
             for raw in addresses {
                 targets.append(contentsOf: self.expand(raw))
@@ -58,28 +54,65 @@ final class CarToolsModel: ObservableObject {
             self.log("候选展开为 \(targets.count) 个")
 
             for target in targets {
-                self.log("尝试 \(target.0):\(target.1)")
-                let candidate = AdbConnection()
-                candidate.onLog = { [weak self] message in self?.log(message) }
-                candidate.onAuthRequired = { [weak self] in
-                    self?.status(title: "请在车机上点「允许」",
-                                 detail: "首次连接需要授权调试", kind: .working)
-                }
-                do {
-                    try candidate.connect(host: target.0, port: target.1,
-                                          crypto: crypto, timeoutMs: 5000)
-                    self.connection = candidate
+                self.log("尝试 \(target.0)（先 Telnet 23，再 ADB \(target.1)）")
+                if let telnet = self.tryTelnet(host: target.0, port: TelnetClient.defaultPort) {
+                    self.connection = telnet
                     UserDefaults.standard.set(target.0, forKey: self.lastAddressKey)
-                    self.finish(title: "已连接", detail: "\(target.0):\(target.1)", kind: .success)
-                    self.log("✓ 连接成功 \(target.0):\(target.1)")
+                    self.finish(title: "已连接", detail: "\(target.0) · Telnet", kind: .success)
+                    self.log("✓ Telnet 通道连接成功 \(target.0)")
                     return
-                } catch {
-                    self.log("失败：\(error.localizedDescription)")
                 }
-                candidate.close()
+                if let adb = self.tryAdb(host: target.0, port: target.1) {
+                    self.connection = adb
+                    UserDefaults.standard.set(target.0, forKey: self.lastAddressKey)
+                    self.finish(title: "已连接", detail: "\(target.0) · ADB", kind: .success)
+                    self.log("✓ ADB 通道连接成功 \(target.0):\(target.1)")
+                    return
+                }
             }
-            self.finish(title: "连接失败", detail: "候选地址都没连上",
-                        kind: .failure)
+            self.finish(title: "连接失败", detail: "两条通道都没连上", kind: .failure)
+        }
+    }
+
+    /// 先试 telnet 调试口：不需要授权弹窗
+    private func tryTelnet(host: String, port: UInt16) -> TelnetClient? {
+        let candidate = TelnetClient()
+        candidate.onLog = { [weak self] message in self?.log(message) }
+        do {
+            try candidate.connect(host: host, port: port, timeoutMs: 3000)
+            let probe = try candidate.exec("echo CT_PROBE_OK", timeoutMs: 6000)
+            if !probe.contains("CT_PROBE_OK") {
+                candidate.close()
+                log("23 端口有服务但不是 shell，跳过")
+                return nil
+            }
+            return candidate
+        } catch {
+            candidate.close()
+            log("Telnet 通道不可用：\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// telnet 不通再退回 adb
+    private func tryAdb(host: String, port: UInt16) -> AdbConnection? {
+        guard let crypto = loadCrypto() else {
+            log("RSA 密钥不可用，跳过 ADB 通道")
+            return nil
+        }
+        let candidate = AdbConnection()
+        candidate.onLog = { [weak self] message in self?.log(message) }
+        candidate.onAuthRequired = { [weak self] in
+            self?.status(title: "请在车机上点「允许」",
+                         detail: "首次连接需要授权调试", kind: .working)
+        }
+        do {
+            try candidate.connect(host: host, port: port, crypto: crypto, timeoutMs: 5000)
+            return candidate
+        } catch {
+            log("ADB 通道不可用：\(error.localizedDescription)")
+            candidate.close()
+            return nil
         }
     }
 
@@ -191,13 +224,26 @@ final class CarToolsModel: ObservableObject {
             let accessed = fileURL.startAccessingSecurityScopedResource()
             defer { if accessed { fileURL.stopAccessingSecurityScopedResource() } }
             do {
-                let sync = AdbSync(connection: connection)
-                var lastLog: Int64 = 0
-                try sync.push(fileURL: fileURL, remotePath: remote) { sent, total in
-                    if sent - lastLog >= 4 * 1024 * 1024 || sent == total {
-                        lastLog = sent
-                        self.log("上传 \(sent / 1024) / \(total / 1024) KB")
+                if let telnet = connection as? TelnetClient {
+                    self.log("Telnet 通道：用 base64 分块推送到车机")
+                    var lastTelnetLog: Int64 = 0
+                    try telnet.pushFile(fileURL, remote: remote) { sent, total in
+                        if sent - lastTelnetLog >= 4 * 1024 * 1024 || sent == total {
+                            lastTelnetLog = sent
+                            self.log("上传 \(sent / 1024) / \(total / 1024) KB")
+                        }
                     }
+                } else if let adb = connection as? AdbConnection {
+                    let sync = AdbSync(connection: adb)
+                    var lastLog: Int64 = 0
+                    try sync.push(fileURL: fileURL, remotePath: remote) { sent, total in
+                        if sent - lastLog >= 4 * 1024 * 1024 || sent == total {
+                            lastLog = sent
+                            self.log("上传 \(sent / 1024) / \(total / 1024) KB")
+                        }
+                    }
+                } else {
+                    throw CTError("当前通道不支持安装，请先连接车机")
                 }
                 self.log("上传完成，开始安装…")
                 let output = try connection.exec("pm install -r " + remote, timeoutMs: 30000)

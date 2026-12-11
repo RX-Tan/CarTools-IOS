@@ -2,10 +2,12 @@ import Foundation
 
 /// 直连车机 adbd 的 ADB 客户端，不依赖 adb server。
 /// 握手 → RSA 认证 → 复用同一条连接打开多个 shell 流。
-final class AdbConnection {
+final class AdbConnection: ShellChannel {
 
     var onLog: ((String) -> Void)?
     var onAuthRequired: (() -> Void)?
+
+    var label: String { "ADB" }
 
     private var fd: Int32 = -1
     private let sendLock = NSLock()
